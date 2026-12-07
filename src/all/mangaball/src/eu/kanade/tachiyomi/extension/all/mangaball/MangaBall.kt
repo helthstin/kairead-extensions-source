@@ -166,7 +166,7 @@ abstract class MangaBall :
             "title-detail" -> url.pathSegments.getOrNull(1)
             "chapter-detail" -> url.pathSegments.getOrNull(1)
                 ?.let { chapterId ->
-                    client.get("$baseUrl/api/v1/chapter-detail?chapter_id=$chapterId")
+                    client.get(chapterDetailUrl(chapterId))
                         .parseAs<ChapterDetailResponse>()
                         .data.chapter.titleId
                 }
@@ -306,7 +306,7 @@ abstract class MangaBall :
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/chapter-detail/${chapter.url}"
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val pages = client.get("$baseUrl/api/v1/chapter-detail?chapter_id=${chapter.url}")
+        val pages = client.get(chapterDetailUrl(chapter.url))
             .parseAs<ChapterDetailResponse>()
             .data.chapter.pages
 
@@ -314,6 +314,10 @@ abstract class MangaBall :
 
         return pages.mapIndexed { index, url -> Page(index, imageUrl = url) }
     }
+
+    private fun chapterDetailUrl(chapterId: String) = "$baseUrl/api/v1/chapter-detail".toHttpUrl().newBuilder()
+        .addQueryParameter("chapter_id", chapterId)
+        .build()
 
     private fun updateViews(chapterId: String) {
         val body = ViewRequest(chapterId, "chapter").toJsonBody()
@@ -348,7 +352,7 @@ abstract class MangaBall :
 }
 
 private const val NSFW_PREF = "nsfw_pref"
-private const val LEGACY_HOST = "mangaball.net"
+private const val LEGACY_HOST = "mangaball.com"
 
 // OkHttp 5 appends "; charset=utf-8" when a request body is built from a String, and this API
 // rejects any Content-Type other than a bare "application/json" with HTTP 400.
