@@ -1,0 +1,96 @@
+name: Publish tested Manga Ball Modern
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kairead-modern-mangaball-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download tested signed APK
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-Modern-Signed
+          path: signed
+          run-id: '47758832305'
+          github-token: ${{ github.token }}
+      - name: Download corresponding metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: modern-build-input
+          path: input
+          run-id: '47758832305'
+          github-token: ${{ github.token }}
+      - name: Validate tested package and original certificate
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("input/metadata.json").read_text())
+          assert m["module"] == "all.mangaball"
+          assert m["packageName"] == "eu.kanade.tachiyomi.extension.all.mangaball"
+          assert m["name"] == "Manga Ball"
+          assert len(m["sources"]) == 42
+          assert len({int(s["id"]) for s in m["sources"]}) == 42
+          assert all(s["name"] == "Manga Ball" and s["baseUrl"] == "https://mangaball.net" for s in m["sources"])
+          assert int(m["versionCode"]) == 106010
+          assert m["versionName"] == "1.6.10"
+          apk, = Path("signed").glob("*.apk")
+          assert apk.name == f'kairead-all.mangaball-v{m["versionName"]}.apk'
+          p = Path("src/all/mangaball/build/keiyoushi-source-info.json")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          p.write_text(json.dumps(m))
+          PY
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$KEY"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          EXPECTED="$(keytool -exportcert -alias "$ALIAS" -keystore "$KEY" -storepass:env KEY_STORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          ACTUAL="$("$APKSIGNER" verify --print-certs signed/*.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          test -n "$ACTUAL"
+          test "$EXPECTED" = "$ACTUAL"
+      - name: Publish tested APK and catalog entry
+        env:
+          GH_TOKEN: ${{ secrets.KAYHELTH_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone https://github.com/helthstin/KayHelthRepo.git catalog
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          m = json.loads(Path("input/metadata.json").read_text())
+          entries = json.loads(Path("catalog/index.json").read_text())["extensionList"]["extensions"]
+          entry, = [e for e in entries if e["packageName"] == m["packageName"]]
+          assert int(entry["versionCode"]) < int(m["versionCode"])
+          assert sorted((int(s["id"]), s["language"], s["name"]) for s in entry["sources"]) == sorted((int(s["id"]), s["lang"], s["name"]) for s in m["sources"])
+          apk, = Path("signed").glob("*.apk")
+          dest = Path("catalog/apk") / apk.name
+          assert not dest.exists() or dest.read_bytes() == apk.read_bytes()
+          shutil.copy2(apk, dest)
+          PY
+          python3 scripts/update_extension_index.py catalog all/mangaball signed/*.apk
+          git -C catalog config user.name 'github-actions[bot]'
+          git -C catalog config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C catalog add index.json apk/kairead-all.mangaball-*.apk
+          git -C catalog commit -m 'Publish tested Manga Ball Modern APK'
+          git -C catalog push origin main
