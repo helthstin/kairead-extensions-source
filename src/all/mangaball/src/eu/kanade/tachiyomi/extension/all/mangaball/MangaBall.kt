@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.mangaball
 
 import android.util.Log
+import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.network.POST
@@ -278,12 +279,11 @@ abstract class MangaBall :
         val visibleChapters = chapters.filterBlacklistedScanlators(
             preferences.scanlatorBlacklist(),
         )
-        Log.i(
-            "MangaBall",
-            "Chapter listing: lang=$lang, raw=${allChapters.size}, rawLatest=$rawLatest, " +
-                "matched=${chapters.size}, matchedLatest=${chapters.maxOfOrNull { it.chapter_number }}, " +
-                "visible=${visibleChapters.size}, visibleLatest=${visibleChapters.maxOfOrNull { it.chapter_number }}",
-        )
+        val diagnostic = "Idioma: $lang; servidor: ${allChapters.size}, último: $rawLatest; " +
+            "idioma: ${chapters.size}, último: ${chapters.maxOfOrNull { it.chapter_number }}; " +
+            "visible: ${visibleChapters.size}, último: ${visibleChapters.maxOfOrNull { it.chapter_number }}"
+        preferences.edit().putString("chapter_diagnostic_$lang", diagnostic).apply()
+        Log.i("MangaBall", diagnostic)
         return visibleChapters
     }
 
@@ -327,6 +327,13 @@ abstract class MangaBall :
             title = "Hide NSFW content"
             summary = "Hide titles marked as 18+"
             setDefaultValue(false)
+        }.also(screen::addPreference)
+
+        Preference(screen.context).apply {
+            title = "Diagnóstico de capítulos ($lang)"
+            summary = preferences.getString("chapter_diagnostic_$lang", null)
+                ?: "Actualiza la lista de capítulos y vuelve a esta pantalla."
+            isSelectable = false
         }.also(screen::addPreference)
 
         screen.addScanlatorBlacklistPreference(preferences)
