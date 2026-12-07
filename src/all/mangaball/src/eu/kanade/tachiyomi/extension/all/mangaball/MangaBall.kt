@@ -228,6 +228,9 @@ abstract class MangaBall :
             .parseAs<NewChapterListResponse>()
             .data
 
+        val rawLatest = allChapters.mapNotNull {
+            (it.chapterNumber.asText() ?: it.number.asText())?.toFloatOrNull()
+        }.maxOrNull()
         val chapters = allChapters.mapNotNull { chapter ->
             val language = chapter.lang?.trim()?.lowercase()
                 ?: return@mapNotNull null
@@ -272,9 +275,16 @@ abstract class MangaBall :
             chapters.mapNotNull { it.scanlator },
         )
 
-        return chapters.filterBlacklistedScanlators(
+        val visibleChapters = chapters.filterBlacklistedScanlators(
             preferences.scanlatorBlacklist(),
         )
+        Log.i(
+            "MangaBall",
+            "Chapter listing: lang=$lang, raw=${allChapters.size}, rawLatest=$rawLatest, " +
+                "matched=${chapters.size}, matchedLatest=${chapters.maxOfOrNull { it.chapter_number }}, " +
+                "visible=${visibleChapters.size}, visibleLatest=${visibleChapters.maxOfOrNull { it.chapter_number }}",
+        )
+        return visibleChapters
     }
 
     override fun getChapterUrl(chapter: SChapter): String = "$baseUrl/chapter-detail/${chapter.url}"
