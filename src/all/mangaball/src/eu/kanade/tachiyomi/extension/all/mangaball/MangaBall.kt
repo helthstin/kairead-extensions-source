@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
+import keiyoushi.network.post
 import keiyoushi.source.KeiSource
 import keiyoushi.utils.JSON_MEDIA_TYPE
 import keiyoushi.utils.firstInstanceOrNull
@@ -217,42 +218,15 @@ abstract class MangaBall :
     }
 
     private suspend fun getChapterList(titleId: String): List<SChapter> {
-        val allChapters = mutableListOf<NewChapterDto>()
-        var page = 1
-
         fun kotlinx.serialization.json.JsonElement?.asText(): String? {
             val primitive = this as? kotlinx.serialization.json.JsonPrimitive
             return primitive?.contentOrNull
         }
 
-        while (page <= 10) {
-            val url = "https://api.mangaball.com/api/v1/title/chapter-listing"
-                .toHttpUrl()
-                .newBuilder()
-                .addQueryParameter("title_id", titleId)
-                .addQueryParameter("page", page.toString())
-                .addQueryParameter("limit", "2000")
-                .addQueryParameter("sort_order", "desc")
-                .addQueryParameter("language", if (lang == "en") "en" else "")
-                .addQueryParameter("search", "")
-                .addQueryParameter("user_id", "")
-                .build()
-
-            val result = client.get(url, headers)
-                .parseAs<NewChapterListResponse>()
-
-            allChapters.addAll(result.data)
-
-            val total = result.pagination?.total.asText()?.toLongOrNull()
-
-            if (result.data.isEmpty() ||
-                (total != null && allChapters.size >= total)
-            ) {
-                break
-            }
-
-            page++
-        }
+        val body = TitleIdRequest(titleId).toJsonBody()
+        val allChapters = client.post("$baseUrl/api/v1/chapter/chapter-listing-by-title-id", headers, body)
+            .parseAs<NewChapterListResponse>()
+            .data
 
         val chapters = allChapters.mapNotNull { chapter ->
             val language = chapter.lang?.trim()?.lowercase()
