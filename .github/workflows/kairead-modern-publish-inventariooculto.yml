@@ -49,7 +49,7 @@ jobs:
           assert m["packageName"] == "eu.kanade.tachiyomi.extension.es.inventariooculto"
           assert m["name"] == "Inventario Oculto"
           assert len(m["sources"]) == 1
-          assert int(m["sources"][0]["id"]) == 609477585841458200
+          assert int(m["sources"][0]["id"]) == 609477585841458199
           assert m["sources"][0]["name"] == "Inventario Oculto"
           assert m["sources"][0]["lang"] == "es"
           assert m["sources"][0]["baseUrl"] == "https://inventariooculto.com"
@@ -84,7 +84,7 @@ jobs:
           entries = json.loads(Path("catalog/index.json").read_text())["extensionList"]["extensions"]
           entry, = [e for e in entries if e["packageName"] == m["packageName"]]
           assert int(entry["versionCode"]) < int(m["versionCode"])
-          assert [int(s["id"]) for s in entry["sources"]] == [609477585841458200]
+          assert [int(s["id"]) for s in entry["sources"]] == [609477585841458199]
           apk, = Path("signed").glob("*.apk")
           dest = Path("catalog/apk") / apk.name
           assert not dest.exists() or dest.read_bytes() == apk.read_bytes()
