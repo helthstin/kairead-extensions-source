@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: helthstin/kayhelthrepomodern
-          ref: 263e6a19036b66218e66d357a0c2a066eca49808
+          ref: 01d1b9431bb5970ebac7ba2bcd917c4cb7401d5e
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -69,6 +69,22 @@ jobs:
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.templescanesp"
               assert meta["sources"][0]["id"] == 3451196845457607826
               assert int(meta["versionCode"]) > 106071
+          if ext == "all/mangafire":
+              assert meta["packageName"] == "eu.kanade.tachiyomi.extension.all.mangafire"
+              assert meta["versionName"] == "1.6.44"
+              assert int(meta["versionCode"]) == 106044
+              expected = {
+                  "en": 6084907896154116083,
+                  "es": 8098539940032331958,
+                  "es-419": 3849324770075062403,
+                  "fr": 6228021941803932286,
+                  "ja": 524110931382140732,
+                  "pt": 758400875161895515,
+                  "pt-BR": 7842137233968841729,
+              }
+              assert len(meta["sources"]) == len(expected)
+              assert {s["language"]: int(s["id"]) for s in meta["sources"]} == expected
+              assert all(s["name"] == "MangaFire" and s["homeUrl"] == "https://mangafire.to" for s in meta["sources"])
           apk, = (root / "outputs/apk/release").glob("*.apk")
           shutil.copyfile(apk, "unsigned/extension.apk")
           Path("unsigned/metadata.json").write_text(json.dumps(meta))
