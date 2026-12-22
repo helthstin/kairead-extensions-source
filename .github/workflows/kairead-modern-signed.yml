@@ -83,8 +83,8 @@ jobs:
                   "pt-BR": 7842137233968841729,
               }
               assert len(meta["sources"]) == len(expected)
-              assert {s["language"]: int(s["id"]) for s in meta["sources"]} == expected
-              assert all(s["name"] == "MangaFire" and s["homeUrl"] == "https://mangafire.to" for s in meta["sources"])
+              assert {s["lang"]: int(s["id"]) for s in meta["sources"]} == expected
+              assert all(s["name"] == "MangaFire" and s["baseUrl"] == "https://mangafire.to" for s in meta["sources"])
           apk, = (root / "outputs/apk/release").glob("*.apk")
           shutil.copyfile(apk, "unsigned/extension.apk")
           Path("unsigned/metadata.json").write_text(json.dumps(meta))
