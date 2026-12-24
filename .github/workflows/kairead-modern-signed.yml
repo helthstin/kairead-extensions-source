@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: helthstin/kayhelthrepomodern
-          ref: 01d1b9431bb5970ebac7ba2bcd917c4cb7401d5e
+          ref: 0a59cdab9513ac3dd2102ab1c8510f5cca5e990b
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -69,6 +69,16 @@ jobs:
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.templescanesp"
               assert meta["sources"][0]["id"] == 3451196845457607826
               assert int(meta["versionCode"]) > 106071
+          if ext == "es/ikigaimangas":
+              assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.ikigaimangas"
+              assert meta["versionName"] == "1.6.47"
+              assert int(meta["versionCode"]) == 106047
+              assert len(meta["sources"]) == 1
+              source = meta["sources"][0]
+              assert source["name"] == "Ikigai Mangas"
+              assert source["lang"] == "es"
+              assert int(source["id"]) == 7749406396573482811
+              assert source["baseUrl"] == "https://visorikigai.gettocaboca.com"
           if ext == "all/mangafire":
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.all.mangafire"
               assert meta["versionName"] == "1.6.44"
