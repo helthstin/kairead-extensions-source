@@ -25,14 +25,14 @@ jobs:
         with:
           name: Kairead-Modern-Signed
           path: signed
-          run-id: '51519418157'
+          run-id: '52208266374'
           github-token: ${{ github.token }}
       - name: Download corresponding metadata
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: modern-build-input
           path: input
-          run-id: '51519418157'
+          run-id: '52208266374'
           github-token: ${{ github.token }}
       - name: Validate tested package and original certificate
         env:
@@ -54,8 +54,8 @@ jobs:
           assert source["lang"] == "es"
           assert int(source["id"]) == 7749406396573482811
           assert source["baseUrl"] == "https://visorikigai.gettocaboca.com"
-          assert int(m["versionCode"]) == 106047
-          assert m["versionName"] == "1.6.47"
+          assert int(m["versionCode"]) == 106050
+          assert m["versionName"] == "1.6.50"
           apk, = Path("signed").glob("*.apk")
           assert apk.name == f'kairead-es.ikigaimangas-v{m["versionName"]}.apk'
           p = Path("src/es/ikigaimangas/build/keiyoushi-source-info.json")
@@ -97,6 +97,6 @@ jobs:
           python3 scripts/update_extension_index.py catalog es/ikigaimangas signed/*.apk
           git -C catalog config user.name 'github-actions[bot]'
           git -C catalog config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git -C catalog add index.json apk/kairead-es.ikigaimangas-v1.6.47.apk
+          git -C catalog add index.json apk/kairead-es.ikigaimangas-v1.6.50.apk
           git -C catalog commit -m 'Publish tested Ikigai Mangas Modern APK'
           git -C catalog push origin main
