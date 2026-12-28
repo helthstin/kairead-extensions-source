@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: helthstin/kayhelthrepomodern
-          ref: 0a59cdab9513ac3dd2102ab1c8510f5cca5e990b
+          ref: 514a4d30ef18a3f27fa8138b1215cf1cfd0c49e4
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -71,8 +71,8 @@ jobs:
               assert int(meta["versionCode"]) > 106071
           if ext == "es/ikigaimangas":
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.ikigaimangas"
-              assert meta["versionName"] == "1.6.47"
-              assert int(meta["versionCode"]) == 106047
+              assert meta["versionName"] == "1.6.48"
+              assert int(meta["versionCode"]) == 106048
               assert len(meta["sources"]) == 1
               source = meta["sources"][0]
               assert source["name"] == "Ikigai Mangas"
