@@ -204,10 +204,11 @@ abstract class WeebCentral : KeiSource() {
         // Descending
         val chapters = document.select("div[x-data] > a")
 
-        var useIndexing = false
+        val names = chapters.map { it.selectFirst("span.flex > span")!!.text() }
+        val useIndexing = names.any { seasonRegex.containsMatchIn(it) }
         return chapters.mapIndexed { index, element ->
             SChapter.create().apply {
-                name = element.selectFirst("span.flex > span")!!.text().also { useIndexing = seasonRegex.find(it) != null }
+                name = names[index]
                 setUrlWithoutDomain(element.attr("abs:href"))
                 element.selectFirst("time[datetime]")?.also {
                     date_upload = Instant.parseOrNull(it.attr("datetime"))?.toEpochMilliseconds() ?: 0L
@@ -272,6 +273,6 @@ abstract class WeebCentral : KeiSource() {
 
         private val excludedSearchCharacters = "[!#:(),-]".toRegex()
 
-        private val seasonRegex = Regex("""(Season|S)\s*\d+""", RegexOption.IGNORE_CASE)
+        private val seasonRegex = Regex("""\b(Season|S)\s*\d+""", RegexOption.IGNORE_CASE)
     }
 }
