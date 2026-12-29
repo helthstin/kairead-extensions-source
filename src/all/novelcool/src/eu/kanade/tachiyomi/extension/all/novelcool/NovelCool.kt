@@ -23,6 +23,7 @@ import keiyoushi.utils.toJsonElement
 import keiyoushi.utils.toJsonRequestBody
 import keiyoushi.utils.tryParseDate
 import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -145,6 +146,16 @@ abstract class NovelCool :
         return FilterList(filters)
     }
 
+    override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
+        if (url.host != baseUrl.toHttpUrl().host) return null
+        val segments = url.pathSegments
+        if (segments.size != 2 || segments[0] != "novel" || !segments[1].endsWith(".html")) return null
+        val manga = SManga.create().apply { this.url = url.encodedPath }
+        return fetchMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga.apply {
+            initialized = true
+        }
+    }
+
     override suspend fun fetchMangaUpdate(
         manga: SManga,
         chapters: List<SChapter>,
@@ -157,10 +168,16 @@ abstract class NovelCool :
             url = manga.url
             title = document.selectFirst("h1.bookinfo-title")!!.text()
             description = document.selectFirst("div.bk-summary-txt")?.text()
-            genre = document.select(".bookinfo-category-list a").joinToString { it.text() }
+            genre = document.select(".bk-cates .bk-cate-item a[title]")
+                .ifEmpty { document.select(".bookinfo-category-list a") }
+                .joinToString { it.text() }
             author = document.selectFirst(".bookinfo-author > a")?.attr("title")
             thumbnail_url = document.selectFirst(".bookinfo-pic-img")?.attr("abs:src")
-            status = document.select(".bookinfo-category-list a").first()?.text().parseStatus()
+            status = when (document.selectFirst(".bk-cate-type1 a")?.attr("abs:href")?.substringBefore('?')?.substringAfterLast('/')) {
+                "updated.html" -> SManga.ONGOING
+                "completed.html" -> SManga.COMPLETED
+                else -> document.select(".bookinfo-category-list a").first()?.text().parseStatus()
+            }
         }
 
         val chapterList = document.select(".chapter-item-list a").map { element ->

@@ -33,7 +33,19 @@ abstract class Bbato : KeiSource() {
 
     override suspend fun getPopularManga(page: Int): MangasPage {
         val path = if (page == 1) "/filter?sort=views" else "/filter?sort=views&page=$page"
-        return client.get("$baseUrl$path").asJsoup().parseMangasPage()
+        val pageResult = client.get("$baseUrl$path").asJsoup().parseMangasPage()
+        if (page != 1 || pageResult.mangas.isNotEmpty()) return pageResult
+
+        val mangas = client.get("$baseUrl/home").asJsoup().select("#most-viewed .mt-rank-item").mapNotNull { element ->
+            val href = element.absUrl("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val cardTitle = element.selectFirst(".mt-rank-title")?.text() ?: return@mapNotNull null
+            SManga.create().apply {
+                setUrlWithoutDomain(href)
+                title = cardTitle
+                thumbnail_url = element.selectFirst("img")?.getImageUrl()
+            }
+        }
+        return MangasPage(mangas, false)
     }
 
     // ============================== Latest ===============================
@@ -71,22 +83,25 @@ abstract class Bbato : KeiSource() {
     }
 
     private fun Document.parseMangasPage(): MangasPage {
-        val mangas = select(".original.card-lg .unit").mapNotNull { element ->
-            val poster = element.selectFirst("a.poster") ?: return@mapNotNull null
-            val title = element.selectFirst(".info > a")?.text() ?: throw Exception("Missing title")
-            SManga.create().apply {
-                setUrlWithoutDomain(poster.attr("abs:href"))
-                this.title = title
-                thumbnail_url = poster.selectFirst("img")?.getImageUrl()
+        val mangas = select(".mt-updates-grid .mt-card")
+            .ifEmpty { select(".original.card-lg .unit") }
+            .mapNotNull { element ->
+                val poster = element.selectFirst("a.mt-card-cover, a.poster") ?: return@mapNotNull null
+                val title = element.selectFirst(".mt-card-title, .info > a")?.text() ?: return@mapNotNull null
+                SManga.create().apply {
+                    setUrlWithoutDomain(poster.attr("abs:href"))
+                    this.title = title
+                    thumbnail_url = poster.selectFirst("img")?.getImageUrl()
+                }
             }
-        }
 
         val hasNext = selectFirst(".pagination a[rel=next]") != null
         return MangasPage(mangas, hasNext)
     }
 
     override suspend fun getMangaByUrl(url: HttpUrl): SManga? {
-        if (!url.host.equals(baseUrl.toHttpUrl().host, ignoreCase = true) && !url.host.equals("bbato.com", ignoreCase = true)) return null
+        val host = url.host.removePrefix("www.")
+        if (host != baseUrl.toHttpUrl().host.removePrefix("www.") && host !in setOf("bato1.com", "bato1.co.uk", "bbato.com", "xbato.co.uk")) return null
 
         val mangaUrl = when {
             url.encodedPath.startsWith("/manga/") -> url.encodedPath.removeSuffix("/")
@@ -96,17 +111,12 @@ abstract class Bbato : KeiSource() {
             }
             else -> return null
         }
-        val document = client.get("$baseUrl$mangaUrl").asJsoup()
-        return SManga.create().apply {
-            setUrlWithoutDomain(mangaUrl)
-            title = document.selectFirst("h1[itemprop=name]")?.text() ?: return null
-            author = document.select(".meta div:has(span:contains(Author)) a").joinToString { it.text() }
-            description = document.selectFirst(".description")?.text()
-            genre = document.select(".meta div:has(span:contains(Genres)) a").joinToString { it.text() }
-            status = document.selectFirst(".info > p")?.text().toStatus()
-            thumbnail_url = document.selectFirst(".poster img")?.getImageUrl()
-            initialized = true
-        }
+        return fetchMangaUpdate(
+            SManga.create().apply { this.url = mangaUrl },
+            emptyList(),
+            fetchDetails = true,
+            fetchChapters = false,
+        ).manga
     }
 
     // ============================== Details & Chapters ==============================
@@ -124,11 +134,19 @@ abstract class Bbato : KeiSource() {
             SManga.create().apply {
                 url = manga.url
                 title = document.selectFirst("h1[itemprop=name]")?.text() ?: throw Exception("Missing title")
-                author = document.select(".meta div:has(span:contains(Author)) a").joinToString { it.text() }
-                description = document.selectFirst(".description")?.text()
-                genre = document.select(".meta div:has(span:contains(Genres)) a").joinToString { it.text() }
-                status = document.selectFirst(".info > p")?.text().toStatus()
-                thumbnail_url = document.selectFirst(".poster img")?.getImageUrl()
+                author = document.select(".mt-author-line a")
+                    .ifEmpty { document.select(".meta div:has(span:contains(Author)) a") }
+                    .joinToString { it.text() }
+                description = (
+                    document.selectFirst("#synopsisModal p")
+                        ?: document.selectFirst(".mt-comic-synopsis p")
+                        ?: document.selectFirst(".description")
+                    )?.text()
+                genre = document.select(".mt-comic-badges a, .mt-hero-genres a")
+                    .ifEmpty { document.select(".meta div:has(span:contains(Genres)) a") }
+                    .map { it.text() }.distinct().joinToString()
+                status = (document.selectFirst(".mt-status-tag") ?: document.selectFirst(".info > p"))?.text().toStatus()
+                thumbnail_url = (document.selectFirst(".mt-comic-poster img") ?: document.selectFirst(".poster img"))?.getImageUrl()
                 initialized = true
             }
         } else {
