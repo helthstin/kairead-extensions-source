@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: helthstin/kayhelthrepomodern
-          ref: 73b1c80cc909280102ba5ebe53fac97ab51c1866
+          ref: cc11f2993980b679b5a93b9177acb89e22e09c6f
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -79,6 +79,16 @@ jobs:
               assert source["lang"] == "es"
               assert int(source["id"]) == 7749406396573482811
               assert source["baseUrl"] == "https://visorikigai.gettocaboca.com"
+          if ext == "es/lmtoonline":
+              assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.lmtoonline"
+              assert meta["versionName"] == "1.6.6"
+              assert int(meta["versionCode"]) == 106006
+              assert len(meta["sources"]) == 1
+              source = meta["sources"][0]
+              assert source["name"] == "Nanase Project"
+              assert source["lang"] == "es"
+              assert int(source["id"]) == 7732736838916328250
+              assert source["baseUrl"] == "https://nanaseproject.com"
           if ext == "es/animebbg":
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.animebbg"
               assert meta["versionName"] == "1.6.2"
