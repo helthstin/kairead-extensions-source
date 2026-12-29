@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       extension:
-        description: 'Extension individual, new3, new3scan, new6, new9 o all'
+        description: 'Extension individual, audit4, new3, new3scan, new6, new9 o all'
         required: true
         default: 'all'
         type: string
@@ -73,7 +73,18 @@ jobs:
               "es/kazokuden",
               "all/novelcool",
           ]
-          if seleccion == "new3":
+          if seleccion == "audit4":
+              lote = [
+                  "es/submanhwa",
+                  "en/bbato",
+                  "en/weebcentral",
+                  "all/novelcool",
+              ]
+              faltantes = [e for e in lote if e not in extensiones]
+              if faltantes:
+                  raise ValueError(f"Faltan extensiones: {faltantes}")
+              extensiones = lote
+          elif seleccion == "new3":
               extensiones = ["en/atsumaru", "en/bbato", "en/mangademon"]
               faltantes = [e for e in extensiones if e not in config["extensions"]]
               if faltantes:
@@ -210,7 +221,7 @@ jobs:
           retention-days: 3
 
       - name: Publicar APK individual
-        if: ${{ inputs.publish == true }}
+        if: ${{ inputs.publish == true && inputs.extension != 'audit4' }}
         env:
           GH_TOKEN: ${{ secrets.KAYHELTH_REPO_TOKEN }}
           EXTENSION: ${{ matrix.extension }}
