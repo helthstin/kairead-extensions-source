@@ -1,0 +1,167 @@
+name: Publish tested eight Modern extensions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kairead-modern-eight-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download the original tested batch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-Modern-Eight-Signed
+          path: tested-original
+          run-id: '52437766562'
+          github-token: ${{ github.token }}
+      - name: Download the two tested fixes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-Modern-MangaTV-MangaVault-Signed
+          path: tested-fixes
+          run-id: '52442228042'
+          github-token: ${{ github.token }}
+      - name: Select and validate exact tested APKs and metadata
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          expected = {
+              "mangatv": ("Manga TV", "Manga  TV", 7214040353404261084, "https://mangatv.net", 106008, "tested-fixes"),
+              "mangashiina": ("Manga Mukai", "Manga Mukai", 711368877221654433, "https://mangamukai.com", 106003, "tested-original"),
+              "mangavault": ("MangaVault", "MangaVault", 568182773829502484, "https://mangavault.lat", 106002, "tested-fixes"),
+              "lectormonline": ("LectorFenix", "LectorFenix", 4234224579308349686, "https://lectorfenix.com", 106007, "tested-original"),
+              "mangako": ("MangaKo", "MangaKo", 3063929815351969628, "https://mangako.xyz", 106001, "tested-original"),
+              "rdmanhua": ("RDManhua", "RDManhua", 5475437291849326563, "https://rdmanhua.com", 106001, "tested-original"),
+              "skymangas": ("SkyMangas", "SkyMangas", 4603660728091602676, "https://skymangas.com", 106003, "tested-original"),
+              "plottwistnofansub": ("Plot Twist No Fansub", "Plot Twist No Fansub", 6935004473807791201, "https://plotnofansub.com", 106001, "tested-original"),
+          }
+          Path("selected").mkdir()
+          selected = {}
+          for slug, (name, source_name, source_id, url, code, artifact) in expected.items():
+              root = Path(artifact)
+              metadata = json.loads((root / "metadata" / f"{slug}.json").read_text())
+              pkg = f"eu.kanade.tachiyomi.extension.es.{slug}"
+              version = f"1.6.{code - 106000}"
+              assert metadata["module"] == f"es.{slug}", slug
+              assert metadata["packageName"] == pkg, slug
+              assert metadata["name"] == name, slug
+              assert int(metadata["versionCode"]) == code and metadata["versionName"] == version, slug
+              assert int(metadata["contentWarning"]) == 2, slug
+              source, = metadata["sources"]
+              assert source["name"] == source_name and source["lang"] == "es", slug
+              assert int(source["id"]) == source_id and source["baseUrl"] == url, slug
+              filename = f"kairead-es.{slug}-v{version}.apk"
+              apk = root / filename
+              assert apk.is_file(), filename
+              shutil.copy2(apk, Path("selected") / filename)
+              p = Path("src/es") / slug / "build/keiyoushi-source-info.json"
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(json.dumps(metadata))
+              selected[slug] = {"filename": filename, "package": pkg, "source_id": source_id, "version": version, "code": code}
+          Path("selected-extensions.json").write_text(json.dumps(selected))
+          assert len(list(Path("selected").glob("*.apk"))) == 8
+          assert len({item["source_id"] for item in selected.values()}) == 8
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+          for APK in selected/*.apk; do
+            ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+            test "$ACTUAL" = "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+            "$AAPT" dump badging "$APK" | sed -n '1p' > "${APK}.manifest"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for metadata in json.loads(Path("selected-extensions.json").read_text()).values():
+              manifest = (Path("selected") / (metadata["filename"] + ".manifest")).read_text()
+              assert f"name='{metadata['package']}'" in manifest, metadata["filename"]
+              assert f"versionCode='{metadata['code']}'" in manifest, metadata["filename"]
+              assert f"versionName='{metadata['version']}'" in manifest, metadata["filename"]
+          PY
+      - name: Publish eight tested APKs and catalogue entries atomically
+        env:
+          GH_TOKEN: ${{ secrets.KAYHELTH_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone https://github.com/helthstin/KayHelthRepo.git catalog
+          cp catalog/index.json before-index.json
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          selected = json.loads(Path("selected-extensions.json").read_text())
+          index = json.loads(Path("catalog/index.json").read_text())
+          entries = index["extensionList"]["extensions"]
+          assert index["signingKey"] == "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+          packages = {e["packageName"] for e in entries}
+          ids = {int(s["id"]) for e in entries for s in e["sources"]}
+          for item in selected.values():
+              assert item["package"] not in packages, "Package already registered"
+              assert item["source_id"] not in ids, "Source ID already registered"
+              src = Path("selected") / item["filename"]
+              dest = Path("catalog/apk") / item["filename"]
+              assert not dest.exists() or dest.read_bytes() == src.read_bytes(), dest
+              shutil.copy2(src, dest)
+          PY
+          for SLUG in mangatv mangashiina mangavault lectormonline mangako rdmanhua skymangas plottwistnofansub; do
+            APK=(selected/kairead-es."${SLUG}"-v*.apk)
+            test "${#APK[@]}" -eq 1
+            python3 scripts/update_extension_index.py catalog "es/$SLUG" "${APK[0]}"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("catalog/index.json")
+          selected = json.loads(Path("selected-extensions.json").read_text())
+          before = json.loads(Path("before-index.json").read_text())
+          updated = json.loads(p.read_text())
+          entries = updated["extensionList"]["extensions"]
+          packages = {item["package"] for item in selected.values()}
+          assert len(entries) == len(before["extensionList"]["extensions"]) + 8
+          for slug, item in selected.items():
+              entry, = [e for e in entries if e["packageName"] == item["package"]]
+              assert int(entry["versionCode"]) == item["code"]
+              assert entry["versionName"] == item["version"]
+              assert entry["resources"]["apkUrl"].endswith("/" + item["filename"])
+              assert [int(s["id"]) for s in entry["sources"]] == [item["source_id"]]
+              entry["resources"]["iconUrl"] = (
+                  "https://raw.githubusercontent.com/helthstin/kayhelthrepomodern/"
+                  "4eea82b0b7a76d1e00080d50d6b0a20288cb3dbe/"
+                  f"src/es/{slug}/res/mipmap-xhdpi/ic_launcher.png"
+              )
+          p.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          updated["extensionList"]["extensions"] = [e for e in entries if e["packageName"] not in packages]
+          assert updated == before, "Existing catalogue entries or settings were changed"
+          PY
+          git -C catalog config user.name 'github-actions[bot]'
+          git -C catalog config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C catalog add index.json
+          for APK in selected/*.apk; do
+            git -C catalog add "apk/$(basename "$APK")"
+          done
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          expected = {"index.json"} | {"apk/" + item["filename"] for item in json.loads(Path("selected-extensions.json").read_text()).values()}
+          staged = set(subprocess.check_output(["git", "-C", "catalog", "diff", "--cached", "--name-only"], text=True).splitlines())
+          assert staged == expected, (staged, expected)
+          PY
+          git -C catalog commit -m 'Publish eight tested Modern extensions'
+          git -C catalog push origin main
