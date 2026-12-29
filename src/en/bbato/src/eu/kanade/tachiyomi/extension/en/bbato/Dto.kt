@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import keiyoushi.utils.tryParseDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 @Serializable
@@ -22,6 +23,7 @@ class ChapterDto(
     fun toSChapter(mangaSlug: String, dateTimeFormatter: DateTimeFormatter) = SChapter.create().apply {
         url = "/read/$mangaSlug/$chapterSlug"
         name = chapterName
-        date_upload = dateTimeFormatter.tryParseDateTime(updatedAt)
+        date_upload = updatedAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+            ?: dateTimeFormatter.tryParseDateTime(updatedAt)
     }
 }
