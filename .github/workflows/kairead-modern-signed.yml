@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: helthstin/kayhelthrepomodern
-          ref: 900ab048e86b9ed4cd53c0e1f39faa71e4bdb08e
+          ref: 73b1c80cc909280102ba5ebe53fac97ab51c1866
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
@@ -79,6 +79,16 @@ jobs:
               assert source["lang"] == "es"
               assert int(source["id"]) == 7749406396573482811
               assert source["baseUrl"] == "https://visorikigai.gettocaboca.com"
+          if ext == "es/animebbg":
+              assert meta["packageName"] == "eu.kanade.tachiyomi.extension.es.animebbg"
+              assert meta["versionName"] == "1.6.2"
+              assert int(meta["versionCode"]) == 106002
+              assert len(meta["sources"]) == 1
+              source = meta["sources"][0]
+              assert source["name"] == "AnimeBbg"
+              assert source["lang"] == "es"
+              assert int(source["id"]) == 6594879625133134594
+              assert source["baseUrl"] == "https://animebbg.net"
           if ext == "all/mangafire":
               assert meta["packageName"] == "eu.kanade.tachiyomi.extension.all.mangafire"
               assert meta["versionName"] == "1.6.44"
