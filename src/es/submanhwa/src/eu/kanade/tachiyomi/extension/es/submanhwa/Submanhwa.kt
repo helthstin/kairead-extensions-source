@@ -37,13 +37,17 @@ abstract class Submanhwa : KeiSource() {
     override suspend fun getLatestUpdates(page: Int): MangasPage {
         val document = client.get(baseUrl).asJsoup()
 
-        val mangas = document.select("article.up-card").map { element ->
+        val mangas = document.select("a.up-card, article.up-card").mapNotNull { element ->
+            val link = if (element.tagName() == "a") element else element.selectFirst("a")
+            val href = link?.absUrl("href")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val cardTitle = element.selectFirst(".up-title")?.text()?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
             SManga.create().apply {
-                title = element.selectFirst("a.up-title")!!.text()
-                setUrlWithoutDomain(element.selectFirst("a")!!.absUrl("href"))
-                thumbnail_url = element.selectFirst("img")!!.absUrl("src")
+                title = cardTitle
+                setUrlWithoutDomain(href)
+                thumbnail_url = element.selectFirst("img")?.imgAttr()
             }
-        }
+        }.distinctBy { it.url }
         return MangasPage(mangas, false)
     }
 

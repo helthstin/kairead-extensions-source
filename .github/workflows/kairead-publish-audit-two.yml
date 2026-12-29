@@ -1,0 +1,139 @@
+name: Publish tested audit batch (Submanhwa and Weeb Central)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kairead-audit-two-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download tested Submanhwa
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-0
+          path: tested-submanhwa
+          run-id: '52573822605'
+          github-token: ${{ github.token }}
+      - name: Download tested Weeb Central
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-2
+          path: tested-weebcentral
+          run-id: '52573822605'
+          github-token: ${{ github.token }}
+      - name: Verify exact tested APKs
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+
+          expected = {
+              "submanhwa": {
+                  "folder": "tested-submanhwa",
+                  "package": "eu.kanade.tachiyomi.extension.es.submanhwa",
+                  "filename": "kairead-es.submanhwa-v1.6.4.apk",
+                  "oldCode": 106003, "code": 106004, "version": "1.6.4",
+                  "id": 1136717301008230074,
+                  "url": "https://submanhwa.com",
+              },
+              "weebcentral": {
+                  "folder": "tested-weebcentral",
+                  "package": "eu.kanade.tachiyomi.extension.en.weebcentral",
+                  "filename": "kairead-en.weebcentral-v1.6.26.apk",
+                  "oldCode": 106025, "code": 106026, "version": "1.6.26",
+                  "id": 2131019126180322627,
+                  "url": "https://weebcentral.com",
+              },
+          }
+          Path("selected").mkdir()
+          for item in expected.values():
+              apk, = list(Path(item["folder"]).rglob("*.apk"))
+              assert apk.name == item["filename"], apk
+              shutil.copy2(apk, Path("selected") / apk.name)
+          Path("selected.json").write_text(json.dumps(expected))
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+          for APK in selected/*.apk; do
+            ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+            test "$ACTUAL" = "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+            "$AAPT" dump badging "$APK" | sed -n '1p' > "${APK}.manifest"
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for item in json.loads(Path("selected.json").read_text()).values():
+              manifest = (Path("selected") / (item["filename"] + ".manifest")).read_text()
+              assert f"name='{item['package']}'" in manifest, item["filename"]
+              assert f"versionCode='{item['code']}'" in manifest, item["filename"]
+              assert f"versionName='{item['version']}'" in manifest, item["filename"]
+          PY
+      - name: Publish only the two tested APKs atomically
+        env:
+          GH_TOKEN: ${{ secrets.KAYHELTH_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone https://github.com/helthstin/KayHelthRepo.git catalog
+          python3 - <<'PY'
+          import copy, json, shutil
+          from pathlib import Path
+
+          selected = json.loads(Path("selected.json").read_text())
+          p = Path("catalog/index.json")
+          current = json.loads(p.read_text())
+          before = copy.deepcopy(current)
+          assert current["signingKey"] == "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+          entries = current["extensionList"]["extensions"]
+          for item in selected.values():
+              entry, = [e for e in entries if e["packageName"] == item["package"]]
+              assert int(entry["versionCode"]) == item["oldCode"], item["package"]
+              assert entry["extensionLib"] == "1.6", item["package"]
+              source, = entry["sources"]
+              assert int(source["id"]) == item["id"] and source["homeUrl"] == item["url"], item["package"]
+              apk = Path("selected") / item["filename"]
+              dest = Path("catalog/apk") / apk.name
+              assert not dest.exists() or dest.read_bytes() == apk.read_bytes(), dest
+              shutil.copy2(apk, dest)
+              entry["versionCode"] = item["code"]
+              entry["versionName"] = item["version"]
+              entry["resources"]["apkUrl"] = "https://helthstin.github.io/KayHelthRepo/apk/" + apk.name
+
+          expected_before = copy.deepcopy(current)
+          for item in selected.values():
+              old, = [e for e in before["extensionList"]["extensions"] if e["packageName"] == item["package"]]
+              new, = [e for e in expected_before["extensionList"]["extensions"] if e["packageName"] == item["package"]]
+              new["versionCode"] = old["versionCode"]
+              new["versionName"] = old["versionName"]
+              new["resources"]["apkUrl"] = old["resources"]["apkUrl"]
+          assert expected_before == before, "Unexpected catalogue changes"
+          p.write_text(json.dumps(current, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+          git -C catalog config user.name 'github-actions[bot]'
+          git -C catalog config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C catalog add index.json
+          for APK in selected/*.apk; do
+            git -C catalog add "apk/$(basename "$APK")"
+          done
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          expected = {"index.json"} | {"apk/" + item["filename"] for item in json.loads(Path("selected.json").read_text()).values()}
+          staged = set(subprocess.check_output(["git", "-C", "catalog", "diff", "--cached", "--name-only"], text=True).splitlines())
+          assert staged == expected, (staged, expected)
+          PY
+          git -C catalog commit -m 'Publish tested Submanhwa and Weeb Central updates'
+          git -C catalog push origin main
