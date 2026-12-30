@@ -1,0 +1,115 @@
+name: Publish tested Plot Twist No Fansub Modern
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kairead-modern-plottwist-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download the tested signed APK and metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kairead-Modern-PlotTwist-Signed
+          path: tested
+          run-id: '52679540988'
+          github-token: ${{ github.token }}
+      - name: Verify exact tested package and original certificate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("tested/metadata/plottwistnofansub.json").read_text())
+          assert m["module"] == "es.plottwistnofansub"
+          assert m["packageName"] == "eu.kanade.tachiyomi.extension.es.plottwistnofansub"
+          assert m["name"] == "Plot Twist No Fansub"
+          assert str(m["extensionLib"]) == "1.6"
+          assert int(m["versionCode"]) == 106002 and m["versionName"] == "1.6.2"
+          assert int(m["contentWarning"]) == 2
+          source, = m["sources"]
+          assert source["name"] == "Plot Twist No Fansub" and source["lang"] == "es"
+          assert int(source["id"]) == 6935004473807791201
+          assert source["baseUrl"] == "https://plotnofansub.com"
+          apk, = Path("tested").glob("*.apk")
+          assert apk.name == "kairead-es.plottwistnofansub-v1.6.2.apk"
+          dest = Path("src/es/plottwistnofansub/build/keiyoushi-source-info.json")
+          dest.parent.mkdir(parents=True, exist_ok=True)
+          dest.write_text(json.dumps(m))
+          PY
+          APK="tested/kairead-es.plottwistnofansub-v1.6.2.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+          ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          test "$ACTUAL" = "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+          "$AAPT" dump badging "$APK" | sed -n '1p' > manifest.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("manifest.txt").read_text()
+          assert "name='eu.kanade.tachiyomi.extension.es.plottwistnofansub'" in manifest
+          assert "versionCode='106002'" in manifest
+          assert "versionName='1.6.2'" in manifest
+          PY
+      - name: Publish only the tested APK and its existing catalogue entry
+        env:
+          GH_TOKEN: ${{ secrets.KAYHELTH_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone https://github.com/helthstin/KayHelthRepo.git catalog
+          cp catalog/index.json before-index.json
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          idx = json.loads(Path("before-index.json").read_text())
+          assert idx["signingKey"] == "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+          entries = idx["extensionList"]["extensions"]
+          entry, = [e for e in entries if e["packageName"] == "eu.kanade.tachiyomi.extension.es.plottwistnofansub"]
+          assert int(entry["versionCode"]) == 106001 and entry["versionName"] == "1.6.1"
+          assert entry["name"] == "Plot Twist No Fansub"
+          source, = entry["sources"]
+          assert int(source["id"]) == 6935004473807791201
+          assert source["name"] == "Plot Twist No Fansub" and source["language"] == "es"
+          assert source["homeUrl"] == "https://plotnofansub.com"
+          apk = Path("tested/kairead-es.plottwistnofansub-v1.6.2.apk")
+          dest = Path("catalog/apk") / apk.name
+          assert not dest.exists() or dest.read_bytes() == apk.read_bytes()
+          shutil.copy2(apk, dest)
+          PY
+          python3 scripts/update_extension_index.py catalog es/plottwistnofansub tested/kairead-es.plottwistnofansub-v1.6.2.apk
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected = json.loads(Path("before-index.json").read_text())
+          entry, = [e for e in expected["extensionList"]["extensions"] if e["packageName"] == "eu.kanade.tachiyomi.extension.es.plottwistnofansub"]
+          entry["versionCode"] = 106002
+          entry["versionName"] = "1.6.2"
+          entry["resources"]["apkUrl"] = "https://helthstin.github.io/KayHelthRepo/apk/kairead-es.plottwistnofansub-v1.6.2.apk"
+          actual = json.loads(Path("catalog/index.json").read_text())
+          assert actual == expected, "Unexpected catalogue changes"
+          PY
+          git -C catalog config user.name 'github-actions[bot]'
+          git -C catalog config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C catalog add index.json apk/kairead-es.plottwistnofansub-v1.6.2.apk
+          python3 - <<'PY'
+          import subprocess
+          staged = set(subprocess.check_output(["git", "-C", "catalog", "diff", "--cached", "--name-only"], text=True).splitlines())
+          assert staged == {"index.json", "apk/kairead-es.plottwistnofansub-v1.6.2.apk"}, staged
+          PY
+          git -C catalog commit -m 'Publish tested Plot Twist No Fansub 1.6.2'
+          git -C catalog push origin main
