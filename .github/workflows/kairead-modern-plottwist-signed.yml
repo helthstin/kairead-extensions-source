@@ -1,0 +1,138 @@
+name: Kairead Modern - Plot Twist Signed Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kairead-modern-plottwist-signed-test
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout reviewed Modern source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: helthstin/kayhelthrepomodern
+          ref: 5ce1c69683f2aa0f82edc0e1bd2443c14e8a4e22
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-read-only: true
+      - name: Validate selected sources and compile without private keys
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected = {
+              "plottwistnofansub": ("Plot Twist No Fansub", 6935004473807791201, "https://plotnofansub.com", 106002),
+          }
+          Path("batch-expected.json").write_text(json.dumps(expected))
+          allowed = json.loads(Path("kairead-extensions.json").read_text())["extensions"]
+          assert all(f"es/{slug}" in allowed for slug in expected)
+          p = Path("settings.gradle.kts")
+          old = "\nloadAllIndividualExtensions()\n"
+          s = p.read_text()
+          assert s.count(old) == 1, "Cannot select extension modules"
+          p.write_text(s.replace(old, "\n" + "\n".join(f'loadIndividualExtension("es", "{slug}")' for slug in expected) + "\n", 1))
+          PY
+          chmod +x gradlew
+          TASKS=()
+          for SLUG in plottwistnofansub; do
+            TASKS+=(":src:es:${SLUG}:spotlessCheck" ":src:es:${SLUG}:assembleRelease" ":src:es:${SLUG}:lintRelease")
+          done
+          ./gradlew "${TASKS[@]}" --no-daemon --continue
+          mkdir -p unsigned
+          python3 - <<'PY'
+          import json, shutil
+          from pathlib import Path
+          expected = json.loads(Path("batch-expected.json").read_text())
+          for slug, (name, source_id, url, code) in expected.items():
+              root = Path("src/es") / slug / "build"
+              meta = json.loads((root / "keiyoushi-source-info.json").read_text())
+              assert meta["packageName"] == f"eu.kanade.tachiyomi.extension.es.{slug}", (slug, "packageName", meta["packageName"])
+              assert int(meta["versionCode"]) == code, (slug, "versionCode", meta["versionCode"], code)
+              assert meta["versionName"] == f"1.6.{code - 106000}", (slug, "versionName", meta["versionName"], f"1.6.{code - 106000}")
+              source, = meta["sources"]
+              assert source["name"] == name and source["lang"] == "es", (slug, "name/lang", source["name"], source["lang"])
+              assert int(source["id"]) == source_id and source["baseUrl"] == url, (slug, "id/baseUrl", source["id"], source["baseUrl"])
+              apk, = (root / "outputs/apk/release").glob("*.apk")
+              out = Path("unsigned") / slug
+              out.mkdir()
+              shutil.copyfile(apk, out / "extension.apk")
+              (out / "metadata.json").write_text(json.dumps(meta))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: modern-plottwist-build-input
+          path: unsigned/
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: modern-plottwist-build-input
+          path: input
+      - name: Sign Plot Twist with the original Kairead key on a separate runner
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ALIAS: ${{ secrets.ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY_BASE64"
+          test -n "$KEY_STORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          test -n "$ALIAS"
+          umask 077
+          KEY="$(mktemp)"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$KEY"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          EXPECTED="$(keytool -exportcert -alias "$ALIAS" -keystore "$KEY" -storepass:env KEY_STORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          test "$EXPECTED" = "48ba689694e80e688a6c955231674652c41260cba5591b3afde2552c9bf2afc9"
+          mkdir -p signed/metadata
+          for SLUG in plottwistnofansub; do
+            NAME="$(python3 - "$SLUG" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          slug = sys.argv[1]
+          m = json.loads((Path("input") / slug / "metadata.json").read_text())
+          pkg = m["packageName"].removeprefix("eu.kanade.tachiyomi.extension.")
+          version = m["versionName"]
+          assert pkg == f"es.{slug}"
+          assert re.fullmatch(r"1\.6\.\d+", version)
+          print(f"kairead-{pkg}-v{version}.apk")
+          PY
+            )"
+            "$APKSIGNER" sign --ks "$KEY" --ks-key-alias "$ALIAS" --ks-pass env:KEY_STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "signed/$NAME" "input/$SLUG/extension.apk"
+            ACTUAL="$("$APKSIGNER" verify --print-certs "signed/$NAME" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+            test "$EXPECTED" = "$ACTUAL"
+            cp "input/$SLUG/metadata.json" "signed/metadata/$SLUG.json"
+          done
+          test "$(find signed -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
+          echo "Plot Twist APK signed with the original Kairead certificate"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Kairead-Modern-PlotTwist-Signed
+          path: signed/
+          retention-days: 3
+          if-no-files-found: error
