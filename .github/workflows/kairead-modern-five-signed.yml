@@ -37,7 +37,7 @@ jobs:
           from pathlib import Path
           expected = {
               "megabanana": ("MegaBanana", 8432185452115232481, "https://megabanana.mx", 106001),
-              "monopolymanhua": ("Monopoly Scan", 5862188113261788590, "https://monopolymanhua.com", 106001),
+              "monopolymanhua": ("Monopoly Scan", 5862188113261788590, "https://monopolymanhua.com", 106061),  # Madara base 60 + extension 1
               "onfmangas": ("ONF MANGAS", 438553037668091848, "https://onfmangas.com", 106015),
               "spnmanga": ("SpnManga", 8680653475935544022, "https://www.spnmanga.com", 106002),
               "tvymanga": ("Tv y Manga", 7347819692329027089, "https://tvymanga3.com", 106001),
@@ -65,12 +65,12 @@ jobs:
           for slug, (name, source_id, url, code) in expected.items():
               root = Path("src/es") / slug / "build"
               meta = json.loads((root / "keiyoushi-source-info.json").read_text())
-              assert meta["packageName"] == f"eu.kanade.tachiyomi.extension.es.{slug}", slug
-              assert int(meta["versionCode"]) == code, slug
-              assert meta["versionName"] == f"1.6.{code - 106000}", slug
+              assert meta["packageName"] == f"eu.kanade.tachiyomi.extension.es.{slug}", (slug, "packageName", meta["packageName"])
+              assert int(meta["versionCode"]) == code, (slug, "versionCode", meta["versionCode"], code)
+              assert meta["versionName"] == f"1.6.{code - 106000}", (slug, "versionName", meta["versionName"], f"1.6.{code - 106000}")
               source, = meta["sources"]
-              assert source["name"] == name and source["lang"] == "es", slug
-              assert int(source["id"]) == source_id and source["baseUrl"] == url, slug
+              assert source["name"] == name and source["lang"] == "es", (slug, "name/lang", source["name"], source["lang"])
+              assert int(source["id"]) == source_id and source["baseUrl"] == url, (slug, "id/baseUrl", source["id"], source["baseUrl"])
               apk, = (root / "outputs/apk/release").glob("*.apk")
               out = Path("unsigned") / slug
               out.mkdir()
